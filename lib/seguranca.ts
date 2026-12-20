@@ -10,6 +10,7 @@ function segredoServidor(): string {
   const s =
     process.env.ENCRYPTION_KEY ||
     process.env.SUPABASE_JWT_SECRET ||
+    process.env.SUPABASE_SECRET_KEY ||
     process.env.SUPABASE_SERVICE_ROLE_KEY ||
     process.env.POSTGRES_PASSWORD ||
     process.env.ADMIN_PASSWORD;
