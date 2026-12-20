@@ -4,28 +4,21 @@ Painel que conecta suas contas de marketplace (começando pelo Mercado Livre) e 
 
 ## Como instalar
 
-1. Faça um **Fork** deste repositório para o seu GitHub.
-2. Na Vercel: **Add New… → Project → Import** o seu `central-integracoes`.
-3. Preencha as variáveis abaixo e clique em **Deploy**.
+O jeito recomendado é deixar o Claude fazer (extensão Claude in Chrome + conector da Vercel), seguindo o `PROMPT-INSTRUTOR.md`.
 
-| Variável | O que colocar |
-| --- | --- |
-| `DATABASE_URL` | Endereço **Transaction pooler** do Supabase (porta 6543), com a senha do banco no lugar de `[YOUR-PASSWORD]` |
-| `ADMIN_PASSWORD` | Uma senha que você inventa para entrar no painel (guarde: ela também protege os tokens) |
+1. Faça um **Fork** deste repositório para o seu GitHub.
+2. Na Vercel: **Add New… → Project → Import** o seu `central-integracoes` → **Deploy** (nenhuma variável é necessária).
+3. No projeto da Vercel, aba **Storage → Create Database → Supabase** → conecte ao projeto e faça **Redeploy**. A Vercel cria o banco e preenche as variáveis sozinha.
+4. Abra o endereço do projeto: no primeiro acesso você cria a **senha do painel**.
+5. Copie a **URL de redirect** do painel e crie o aplicativo no [DevCenter do Mercado Livre](https://developers.mercadolivre.com.br/devcenter) (escopos: leitura + offline_access).
+6. Cole **App ID** e **Secret Key** no painel e clique em **Conectar conta do Mercado Livre** (uma vez por conta).
+7. Copie o **endereço do MCP** e adicione como conector personalizado no Claude.
+
+Diagnóstico rápido: `https://SEU-ENDERECO/api/saude`
 
 ## Atualizar
 
 Quando sair uma versão nova (novas integrações), abra o seu `central-integracoes` no GitHub e clique em **Sync fork → Update branch**. A Vercel publica sozinha.
-
-## Depois do Deploy
-
-1. Abra o endereço principal do projeto e entre com a `ADMIN_PASSWORD`.
-2. Copie a **URL de redirect** do painel e crie o aplicativo no [DevCenter do Mercado Livre](https://developers.mercadolivre.com.br/devcenter).
-3. Cole o **App ID** e a **Secret Key** no painel.
-4. Clique em **Conectar conta do Mercado Livre** (uma vez por conta).
-5. Copie o **endereço do MCP** e adicione como conector personalizado no Claude.
-
-Diagnóstico rápido: `https://SEU-ENDERECO/api/saude`
 
 ## Ferramentas do MCP (todas só de leitura)
 
@@ -33,6 +26,6 @@ Diagnóstico rápido: `https://SEU-ENDERECO/api/saude`
 
 ## Segurança
 
-- A Secret Key e os tokens ficam criptografados no seu banco (AES-256-GCM, chave derivada da `ADMIN_PASSWORD`).
-- Se trocar a `ADMIN_PASSWORD`, salve o aplicativo e reconecte as contas de novo.
+- A Secret Key e os tokens ficam criptografados no seu banco (AES-256-GCM, chave derivada de um segredo do servidor que a Vercel guarda, fora do banco).
+- A senha do painel é guardada só como hash.
 - O endereço do MCP é secreto. Se vazar, use "Gerar novo endereço" no painel.

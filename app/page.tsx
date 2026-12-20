@@ -2,7 +2,7 @@ import Copiar from "./Copiar";
 import { ErroConfig, lerConfig } from "@/lib/db";
 import { listarContas, urlRetorno } from "@/lib/ml";
 import { origem } from "@/lib/origem";
-import { logado } from "@/lib/seguranca";
+import { logado, situacaoSenha } from "@/lib/seguranca";
 
 export const dynamic = "force-dynamic";
 
@@ -25,14 +25,38 @@ export default async function Pagina({ searchParams }: Props) {
   );
 
   let entrou = false;
+  let senha: "env" | "criada" | "nenhuma" = "nenhuma";
   try {
+    senha = await situacaoSenha();
     entrou = await logado();
   } catch (e) {
+    const texto = e instanceof ErroConfig ? e.message : `Não consegui acessar o banco de dados: ${(e as Error).message}`;
     return (
       <main>
         {topo}
-        <div className="msg erro">{(e as Error).message}</div>
-        <p className="dica">Abra o projeto na Vercel → Settings → Environment Variables, corrija e faça um novo Deploy.</p>
+        <div className="msg erro">{texto}</div>
+        <p className="dica">
+          Na Vercel, abra o projeto → aba Storage → confira se há um banco Supabase conectado a este projeto. Depois de conectar, vá em
+          Deployments → três pontinhos do último → Redeploy.
+        </p>
+      </main>
+    );
+  }
+
+  if (senha === "nenhuma") {
+    return (
+      <main>
+        {topo}
+        {avisos}
+        <form className="card" method="post" action="/api/senha">
+          <h2>Primeiro acesso: crie a senha do painel</h2>
+          <p className="dica">Só você vai usar esta senha. Guarde num lugar seguro: ela protege o acesso às suas contas.</p>
+          <label htmlFor="senha">Nova senha (mínimo 8 caracteres)</label>
+          <input id="senha" name="senha" type="password" minLength={8} required autoFocus autoComplete="new-password" />
+          <label htmlFor="confirmar">Repita a senha</label>
+          <input id="confirmar" name="confirmar" type="password" minLength={8} required autoComplete="new-password" />
+          <button type="submit">Criar senha e entrar</button>
+        </form>
       </main>
     );
   }
@@ -44,7 +68,7 @@ export default async function Pagina({ searchParams }: Props) {
         {avisos}
         <form className="card" method="post" action="/api/login">
           <h2>Entrar</h2>
-          <label htmlFor="senha">Senha do painel (a ADMIN_PASSWORD que você criou na Vercel)</label>
+          <label htmlFor="senha">Senha do painel</label>
           <input id="senha" name="senha" type="password" required autoFocus />
           <button type="submit">Entrar</button>
         </form>
@@ -63,8 +87,8 @@ export default async function Pagina({ searchParams }: Props) {
         {topo}
         <div className="msg erro">{texto}</div>
         <p className="dica">
-          Confira a variável DATABASE_URL na Vercel: ela deve ser a "Transaction pooler" do Supabase (porta 6543) com a sua senha no lugar de
-          [YOUR-PASSWORD]. Depois de corrigir, faça um novo Deploy.
+          Na Vercel, abra o projeto → aba Storage → confira se há um banco Supabase conectado. Depois, Deployments → três pontinhos do último →
+          Redeploy.
         </p>
       </main>
     );

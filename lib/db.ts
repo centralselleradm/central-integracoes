@@ -9,12 +9,29 @@ declare global {
 
 export class ErroConfig extends Error {}
 
-function pool(): Pool {
-  const url = process.env.DATABASE_URL;
-  if (!url) throw new ErroConfig("A variável DATABASE_URL não foi preenchida na Vercel.");
-  if (url.includes("[YOUR-PASSWORD]")) {
-    throw new ErroConfig("A DATABASE_URL ainda tem o texto [YOUR-PASSWORD]. Troque pela senha do banco do Supabase.");
+/** Endereço do banco: o que a Vercel cria ao conectar o Supabase na aba Storage (POSTGRES_URL), ou um DATABASE_URL manual. */
+export function urlBanco(): string | undefined {
+  return process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_PRISMA_URL || process.env.POSTGRES_URL_NON_POOLING;
+}
+
+function limparSsl(url: string): string {
+  // sslmode na URL faz o driver exigir certificado conhecido; o SSL é ligado abaixo.
+  try {
+    const u = new URL(url);
+    ["sslmode", "supa", "pgbouncer"].forEach((k) => u.searchParams.delete(k));
+    return u.toString();
+  } catch {
+    return url;
   }
+}
+
+function pool(): Pool {
+  const bruto = urlBanco();
+  if (!bruto) throw new ErroConfig("O banco de dados ainda não está conectado. Na Vercel, abra o projeto → aba Storage → conecte um banco Supabase e faça um Redeploy.");
+  if (bruto.includes("[YOUR-PASSWORD]")) {
+    throw new ErroConfig("O endereço do banco ainda tem o texto [YOUR-PASSWORD]. Troque pela senha do banco.");
+  }
+  const url = limparSsl(bruto);
   if (!global.__centralPool) {
     global.__centralPool = new Pool({
       connectionString: url,
@@ -32,10 +49,12 @@ create table if not exists central_config (
   ml_app_id text,
   ml_secret_enc text,
   mcp_key text,
+  senha_hash text,
   atualizado_em timestamptz default now(),
   constraint so_uma_linha check (id = 1)
 );
 insert into central_config (id) values (1) on conflict (id) do nothing;
+alter table central_config add column if not exists senha_hash text;
 create table if not exists central_ml_contas (
   user_id bigint primary key,
   nickname text not null,
@@ -77,10 +96,10 @@ export async function transacao<T>(fn: (c: PoolClient) => Promise<T>): Promise<T
   }
 }
 
-export type Config = { ml_app_id: string | null; ml_secret_enc: string | null; mcp_key: string | null };
+export type Config = { ml_app_id: string | null; ml_secret_enc: string | null; mcp_key: string | null; senha_hash: string | null };
 
 export async function lerConfig(): Promise<Config> {
   const p = await db();
-  const r = await p.query("select ml_app_id, ml_secret_enc, mcp_key from central_config where id = 1");
+  const r = await p.query("select ml_app_id, ml_secret_enc, mcp_key, senha_hash from central_config where id = 1");
   return r.rows[0];
 }

@@ -1,15 +1,24 @@
 import crypto from "node:crypto";
 import { cookies } from "next/headers";
-import { ErroConfig } from "./db";
+import { ErroConfig, db, lerConfig } from "./db";
 
-function senhaAdmin(): string {
-  const s = process.env.ADMIN_PASSWORD;
-  if (!s) throw new ErroConfig("A variável ADMIN_PASSWORD não foi preenchida na Vercel.");
+/**
+ * Segredo do servidor, usado para criptografar tokens e assinar a sessão.
+ * Vem das variáveis que a Vercel cria ao conectar o Supabase (nunca ficam no banco).
+ */
+function segredoServidor(): string {
+  const s =
+    process.env.ENCRYPTION_KEY ||
+    process.env.SUPABASE_JWT_SECRET ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.POSTGRES_PASSWORD ||
+    process.env.ADMIN_PASSWORD;
+  if (!s) throw new ErroConfig("O banco de dados ainda não está conectado. Na Vercel, abra o projeto → aba Storage → conecte um banco Supabase e faça um Redeploy.");
   return s;
 }
 
 function chave(): Buffer {
-  return crypto.scryptSync(senhaAdmin(), "central-ia-ml-v1", 32);
+  return crypto.scryptSync(segredoServidor(), "central-ia-ml-v1", 32);
 }
 
 export function cifrar(texto: string): string {
@@ -26,29 +35,58 @@ export function decifrar(valor: string): string {
   return Buffer.concat([d.update(dados), d.final()]).toString("utf8");
 }
 
-const COOKIE = "central_sessao";
-
-function tokenSessao(): string {
-  return crypto.createHmac("sha256", senhaAdmin()).update("sessao-painel").digest("hex");
-}
-
 function iguais(a: string, b: string): boolean {
   const x = Buffer.from(a);
   const y = Buffer.from(b);
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
-export function senhaCorreta(tentativa: string): boolean {
-  return iguais(tentativa, senhaAdmin());
+// ---------- senha do painel ----------
+function hashSenha(senha: string, sal = crypto.randomBytes(16).toString("hex")): string {
+  return `${sal}:${crypto.scryptSync(senha, sal, 32).toString("hex")}`;
+}
+
+function confere(senha: string, guardado: string): boolean {
+  const [sal] = guardado.split(":");
+  return iguais(hashSenha(senha, sal), guardado);
+}
+
+/** "env" = senha fixa na Vercel; "criada" = criada no painel; "nenhuma" = primeiro acesso. */
+export async function situacaoSenha(): Promise<"env" | "criada" | "nenhuma"> {
+  if (process.env.ADMIN_PASSWORD) return "env";
+  const cfg = await lerConfig();
+  return cfg.senha_hash ? "criada" : "nenhuma";
+}
+
+export async function criarSenha(senha: string): Promise<boolean> {
+  const p = await db();
+  const r = await p.query("update central_config set senha_hash = $1, atualizado_em = now() where id = 1 and senha_hash is null", [hashSenha(senha)]);
+  return r.rowCount === 1;
+}
+
+export async function senhaCorreta(tentativa: string): Promise<boolean> {
+  if (process.env.ADMIN_PASSWORD) return iguais(tentativa, process.env.ADMIN_PASSWORD);
+  const cfg = await lerConfig();
+  return !!cfg.senha_hash && confere(tentativa, cfg.senha_hash);
+}
+
+// ---------- sessão ----------
+const COOKIE = "central_sessao";
+
+async function tokenSessao(): Promise<string> {
+  const base = process.env.ADMIN_PASSWORD || (await lerConfig()).senha_hash || "";
+  return crypto.createHmac("sha256", segredoServidor()).update("sessao-painel:" + base).digest("hex");
 }
 
 export async function logado(): Promise<boolean> {
   const c = (await cookies()).get(COOKIE)?.value;
-  return !!c && iguais(c, tokenSessao());
+  if (!c) return false;
+  if ((await situacaoSenha()) === "nenhuma") return false;
+  return iguais(c, await tokenSessao());
 }
 
 export async function entrar() {
-  (await cookies()).set(COOKIE, tokenSessao(), {
+  (await cookies()).set(COOKIE, await tokenSessao(), {
     httpOnly: true,
     secure: true,
     sameSite: "lax",
