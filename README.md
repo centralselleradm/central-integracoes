@@ -4,11 +4,11 @@ Painel que conecta suas contas de marketplace (começando pelo Mercado Livre) e 
 
 ## Como instalar
 
-O jeito recomendado é deixar o Claude fazer (extensão Claude in Chrome + conector da Vercel), seguindo o `PROMPT-INSTRUTOR.md`.
+O jeito recomendado é deixar o Claude fazer (extensão Claude in Chrome + conectores do Supabase, da Vercel e do GitHub), seguindo o `PROMPT-INSTRUTOR.md`.
 
 1. Faça um **Fork** deste repositório para o seu GitHub.
 2. Na Vercel: **Add New… → Project → Import** o seu `central-integracoes` → **Deploy** (nenhuma variável é necessária).
-3. No projeto da Vercel, aba **Storage → Create Database → Supabase** → conecte ao projeto e faça **Redeploy**. A Vercel cria o banco e preenche as variáveis sozinha.
+3. No Supabase, crie o projeto `central-integracoes` (plano Free, São Paulo) e, em **Settings → Integrations → Vercel**, ligue ao projeto da Vercel. As variáveis do banco chegam sozinhas; faça **Redeploy**.
 4. Abra o endereço do projeto: no primeiro acesso você cria a **senha do painel**.
 5. Copie a **URL de redirect** do painel e crie o aplicativo no [DevCenter do Mercado Livre](https://developers.mercadolivre.com.br/devcenter) (escopos: leitura + offline_access).
 6. Cole **App ID** e **Secret Key** no painel e clique em **Conectar conta do Mercado Livre** (uma vez por conta).
