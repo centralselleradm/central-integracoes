@@ -59,6 +59,54 @@ async function buscarPedidos(userId: string, inicio: string, fim: string, max = 
   return { pedidos, total, cortado: total > pedidos.length };
 }
 
+
+async function emLotes<T, R>(itens: T[], n: number, fn: (x: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = [];
+  for (let i = 0; i < itens.length; i += n) out.push(...(await Promise.all(itens.slice(i, i + n).map(fn))));
+  return out;
+}
+
+async function tentar<T>(p: Promise<T>): Promise<T | null> {
+  try {
+    return await p;
+  } catch {
+    return null;
+  }
+}
+
+function semHtml(s?: string) {
+  return (s || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function diasAtras(n: number): string {
+  return new Date(Date.now() - 3 * 3600_000 - n * 86400_000).toISOString().slice(0, 10);
+}
+
+async function contarVendasItem(userId: string, itemId: string, inicio: string, fim: string) {
+  let vendas = 0, unidades = 0, faturamento = 0;
+  for (let offset = 0; offset < 500; offset += 50) {
+    const q = new URLSearchParams({
+      seller: userId, item: itemId, "order.status": "paid",
+      "order.date_created.from": `${inicio}T00:00:00.000-03:00`, "order.date_created.to": `${fim}T23:59:59.999-03:00`,
+      limit: "50", offset: String(offset),
+    });
+    const r = await mlGet<{ results: Pedido[] }>(userId, `/orders/search?${q}`);
+    for (const p of r.results) {
+      vendas++;
+      for (const i of p.order_items) if (i.item.id === itemId) { unidades += i.quantity; faturamento += i.quantity * i.unit_price; }
+    }
+    if (r.results.length < 50) break;
+  }
+  return { vendas, unidades, faturamento_reais: Math.round(faturamento * 100) / 100 };
+}
+
+async function promocoesDoItem(userId: string, itemId: string) {
+  const r = await tentar(mlGet<any[]>(userId, `/seller-promotions/items/${itemId}?app_version=v2`));
+  return (Array.isArray(r) ? r : []).map((p: any) => ({
+    tipo: p.type, status: p.status, nome: p.name, preco: p.price, preco_original: p.original_price, inicio: p.start_date, fim: p.finish_date,
+  }));
+}
+
 export function montarServidor(): McpServer {
   const s = new McpServer(
     { name: "central-integracoes", version: "1.0.0" },
@@ -334,6 +382,141 @@ export function montarServidor(): McpServer {
             atrasos_envio: r.metrics?.delayed_handling_time,
             cancelamentos: r.metrics?.cancellations,
           });
+        }
+        return texto(resultado);
+      } catch (e) {
+        return erro(e);
+      }
+    },
+  );
+
+
+  s.registerTool(
+    "analise_anuncio",
+    {
+      title: "Análise completa de um anúncio",
+      description:
+        "Raio-x de um anúncio (MLB…): visitas por dia nos últimos 30 dias, vendas dos últimos 30 dias comparadas com os 30 anteriores, nota de qualidade e as pendências que o Mercado Livre aponta, promoções ativas e disponíveis, preço atual e quando o anúncio e o preço foram alterados pela última vez. Use para entender por que um anúncio está perdendo relevância e sugerir mudanças.",
+      inputSchema: { item_id: z.string().regex(/^MLB\d+$/i, "Use o código do anúncio, ex.: MLB1234567890") },
+      annotations: LEITURA,
+    },
+    async ({ item_id }) => {
+      try {
+        const id = item_id.toUpperCase();
+        const contas = await contasAlvo();
+        const item = await mlGet<any>(contas[0].user_id, `/items/${id}`);
+        const dono = contas.find((c) => c.user_id === String(item.seller_id));
+        if (!dono) throw new Error("Esse anúncio não é de nenhuma conta conectada. Para anúncios de outros vendedores use detalhe_anuncio.");
+        const u = dono.user_id;
+        const [visitas, recente, anterior, qualidade, promocoes, precos] = await Promise.all([
+          tentar(mlGet<any>(u, `/items/${id}/visits/time_window?last=30&unit=day`)),
+          contarVendasItem(u, id, diasAtras(29), diasAtras(0)),
+          contarVendasItem(u, id, diasAtras(59), diasAtras(30)),
+          tentar(mlGet<any>(u, `/item/${id}/performance`)),
+          promocoesDoItem(u, id),
+          tentar(mlGet<any>(u, `/items/${id}/prices`)),
+        ]);
+        const porDia = (visitas?.results || []).map((d: any) => ({ data: String(d.date).slice(0, 10), visitas: d.total }));
+        const soma = (a: any[]) => a.reduce((x, d) => x + (d.visitas || 0), 0);
+        const ult7 = soma(porDia.slice(-7)), ant7 = soma(porDia.slice(-14, -7));
+        const pendencias: any[] = [];
+        for (const b of qualidade?.buckets || [])
+          for (const v of b.variables || [])
+            for (const r of v.rules || [])
+              if (r.status === "PENDING") pendencias.push({ grupo: b.title, o_que_falta: r.wordings?.title || v.title, acao: r.wordings?.label });
+        const ultimoPreco = (precos?.prices || []).map((p: any) => p.last_updated).filter(Boolean).sort().pop();
+        return texto({
+          conta: dono.nickname,
+          anuncio: { item_id: item.id, titulo: item.title, status: item.status, preco_reais: item.price, preco_original: item.original_price, estoque: item.available_quantity, tipo: item.listing_type_id, frete_gratis: item.shipping?.free_shipping, logistica: item.shipping?.logistic_type, fotos: (item.pictures || []).length, link: item.permalink },
+          ultimas_alteracoes: { anuncio_alterado_em: item.last_updated, preco_alterado_em: ultimoPreco || null, criado_em: item.date_created, observacao: "O Mercado Livre informa a data da última alteração, não o histórico completo do que mudou." },
+          visitas: { ultimos_30_dias: soma(porDia), ultimos_7_dias: ult7, anteriores_7_dias: ant7, por_dia: porDia },
+          vendas: { ultimos_30_dias: recente, anteriores_30_dias: anterior },
+          qualidade: qualidade ? { nota: qualidade.score, nivel: qualidade.level_wording || qualidade.level, pendencias } : "indisponível (o ML não calcula para anúncios pausados)",
+          promocoes: { ativas: promocoes.filter((p) => p.status === "started"), disponiveis_para_entrar: promocoes.filter((p) => p.status === "candidate") },
+          instrucao: "Compare visitas e vendas entre os períodos, cruze com qualidade, preço, frete e promoções, e sugira mudanças concretas.",
+        });
+      } catch (e) {
+        return erro(e);
+      }
+    },
+  );
+
+  s.registerTool(
+    "anuncios_sem_promocao",
+    {
+      title: "Anúncios ativos sem promoção",
+      description: "Verifica os anúncios ativos e lista os que não estão em nenhuma promoção, indicando quais têm promoções disponíveis para entrar.",
+      inputSchema: {
+        conta: CONTA,
+        limite: z.number().int().min(1).max(150).default(60).describe("Quantos anúncios ativos verificar por conta (máx. 150)"),
+      },
+      annotations: LEITURA,
+    },
+    async ({ conta, limite }) => {
+      try {
+        const contas = await contasAlvo(conta);
+        const resultado = [];
+        for (const c of contas) {
+          const ids: string[] = [];
+          for (let offset = 0; ids.length < limite; offset += 50) {
+            const r = await mlGet<{ results: string[] }>(c.user_id, `/users/${c.user_id}/items/search?status=active&limit=50&offset=${offset}`);
+            ids.push(...r.results);
+            if (r.results.length < 50) break;
+          }
+          const alvo = ids.slice(0, limite);
+          const titulos = new Map<string, any>();
+          for (let i = 0; i < alvo.length; i += 20) {
+            const r = await mlGet<{ code: number; body: any }[]>(c.user_id, `/items?ids=${alvo.slice(i, i + 20).join(",")}&attributes=id,title,price,available_quantity,sold_quantity`);
+            for (const x of r) if (x.code === 200) titulos.set(x.body.id, x.body);
+          }
+          const promos = await emLotes(alvo, 8, async (id) => ({ id, p: await promocoesDoItem(c.user_id, id) }));
+          const sem = promos
+            .filter((x) => !x.p.some((p) => p.status === "started"))
+            .map((x) => ({
+              item_id: x.id, titulo: titulos.get(x.id)?.title, preco_reais: titulos.get(x.id)?.price, estoque: titulos.get(x.id)?.available_quantity, vendidos_total: titulos.get(x.id)?.sold_quantity,
+              promocoes_disponiveis: x.p.filter((p) => p.status === "candidate").map((p) => p.tipo + (p.nome ? " · " + p.nome : "")),
+            }));
+          resultado.push({ conta: c.nickname, verificados: alvo.length, sem_promocao_ativa: sem.length, anuncios: sem });
+        }
+        return texto(resultado);
+      } catch (e) {
+        return erro(e);
+      }
+    },
+  );
+
+  s.registerTool(
+    "infracoes",
+    {
+      title: "Infrações da conta",
+      description: "Infrações e moderações que o Mercado Livre aplicou nas contas: data, anúncio afetado, motivo e o que fazer para corrigir.",
+      inputSchema: {
+        conta: CONTA,
+        dias: z.number().int().min(1).max(365).default(90).describe("Mostrar infrações dos últimos N dias"),
+      },
+      annotations: LEITURA,
+    },
+    async ({ conta, dias }) => {
+      try {
+        const contas = await contasAlvo(conta);
+        const corte = Date.now() - dias * 86400_000;
+        const resultado = [];
+        for (const c of contas) {
+          const lista: any[] = [];
+          for (let offset = 0; offset < 200; offset += 20) {
+            const r = await mlGet<any>(c.user_id, `/moderations/infractions/${c.user_id}?limit=20&offset=${offset}`);
+            const pagina = r.infractions || [];
+            lista.push(...pagina);
+            if (pagina.length < 20) break;
+          }
+          const recentes = lista
+            .filter((i) => !i.date_created || Date.parse(i.date_created) >= corte)
+            .map((i) => ({
+              id: i.id, data: i.date_created,
+              anuncio: /^ML[A-Z]\d+$/.test(i.element_id || "") ? i.element_id : i.related_item_id || null,
+              grupo: i.filter_subgroup, motivo: i.reason, como_corrigir: semHtml(i.remedy).slice(0, 400),
+            }));
+          resultado.push({ conta: c.nickname, periodo_dias: dias, total: recentes.length, infracoes: recentes });
         }
         return texto(resultado);
       } catch (e) {

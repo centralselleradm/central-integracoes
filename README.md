@@ -29,7 +29,7 @@ Diagnóstico rápido: `https://SEU-ENDERECO/api/saude`
 
 ## Ferramentas do MCP (todas só de leitura)
 
-`listar_contas` · `resumo_vendas` · `listar_pedidos` · `listar_anuncios` · `detalhe_anuncio` · `perguntas_sem_resposta` · `reputacao` · `consulta_livre_ml`
+`listar_contas` · `resumo_vendas` · `listar_pedidos` · `listar_anuncios` · `detalhe_anuncio` · `analise_anuncio` · `anuncios_sem_promocao` · `infracoes` · `perguntas_sem_resposta` · `reputacao` · `consulta_livre_ml`
 
 ## Segurança
 
