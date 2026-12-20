@@ -61,10 +61,10 @@ async function buscarPedidos(userId: string, inicio: string, fim: string, max = 
 
 export function montarServidor(): McpServer {
   const s = new McpServer(
-    { name: "central-mercado-livre", version: "1.0.0" },
+    { name: "central-integracoes", version: "1.0.0" },
     {
       instructions:
-        "Ferramentas SÓ DE LEITURA das contas do Mercado Livre do usuário. Responda apenas com números que as ferramentas devolverem; nunca invente valores. Datas em horário de Brasília. Valores em reais (R$). Se a pergunta citar uma conta, passe o apelido no campo conta.",
+        "Central de Integrações do usuário. Integração ativa: Mercado Livre. Ferramentas SÓ DE LEITURA. Responda apenas com números que as ferramentas devolverem; nunca invente valores. Datas em horário de Brasília. Valores em reais (R$). Se a pergunta citar uma conta, passe o apelido no campo conta.",
     },
   );
 

@@ -22,16 +22,16 @@ ETAPA 1 — GitHub
 
 ETAPA 2 — Banco de dados (Supabase)
 - Acesse supabase.com e clique em "Start your project". Entre com "Continue with GitHub".
-- Clique em "New project". Nome: central-ml. Região: South America (São Paulo).
+- Clique em "New project". Nome: central-integracoes. Região: South America (São Paulo).
 - Em "Database Password", crie uma senha SÓ COM LETRAS E NÚMEROS (sem @, #, !, etc.). Anote no bloco de notas. Clique em "Create new project" e espere ficar pronto (1 a 2 minutos).
 - No topo do projeto, clique em "Connect". Procure "Transaction pooler" (porta 6543) e copie o endereço que começa com postgresql://
 - No bloco de notas, cole o endereço e troque o texto [YOUR-PASSWORD] (com os colchetes) pela senha do banco. Esse endereço completo é a DATABASE_URL.
 
-ETAPA 3 — Publicar a central (Vercel)
+ETAPA 3 — Copiar e publicar a central (GitHub + Vercel)
+- Logado no seu GitHub, abra https://github.com/centralselleradm/central-integracoes e clique em "Fork" (canto superior direito) → "Create fork". Agora você tem a sua cópia da central.
 - Acesse vercel.com/signup, escolha "Hobby" e entre com "Continue with GitHub".
-- Abra o link do botão Deploy que está no material do curso: https://github.com/centralselleradm/central-ia-mercado-livre e clique no botão "Deploy" do README.
-- Em "Create Git Repository", deixe o nome e clique em "Create".
-- Preencha as variáveis:
+- Na Vercel, clique em "Add New…" → "Project". Em "Import Git Repository", ache central-integracoes e clique em "Import". Se ele não aparecer, clique no link para ajustar as permissões do GitHub e libere o repositório central-integracoes.
+- Abra "Environment Variables" e adicione as duas (Key = nome, Value = valor):
   • DATABASE_URL = o endereço completo da etapa 2
   • ADMIN_PASSWORD = invente uma senha para entrar no painel e anote
 - Clique em "Deploy" e espere (cerca de 2 minutos) até aparecer "Congratulations".
@@ -64,19 +64,19 @@ ETAPA 7 — Conectar as contas
 ETAPA 8 — Conectar no Claude
 - No painel, passo 3, clique em "Copiar" no endereço do MCP.
 - No Claude: Configurações → Conectores → "Adicionar conector personalizado".
-- Nome: Mercado Livre. URL: cole o endereço. Clique em "Adicionar".
-- Abra uma conversa NOVA. No menu de ferramentas da caixa de mensagem, confira se o conector Mercado Livre está ligado.
+- Nome: Central de Integrações. URL: cole o endereço. Clique em "Adicionar".
+- Abra uma conversa NOVA. No menu de ferramentas da caixa de mensagem, confira se o conector Central de Integrações está ligado.
 
 ETAPA 9 — Testar
 Na conversa nova, faça estas 3 perguntas, uma de cada vez:
 1. Quais contas do Mercado Livre estão conectadas?
 2. Quanto vendi ontem em cada conta?
 3. Quais perguntas de clientes estão sem resposta?
-Se as 3 responderem com dados das suas contas, terminou. Parabenize e diga que agora basta abrir uma conversa nova e perguntar o que quiser sobre as lojas.
+Se as 3 responderem com dados das suas contas, terminou. Parabenize e diga que agora basta abrir uma conversa nova e perguntar o que quiser sobre as lojas. Avise também: quando sair uma atualização da central (ex.: novas integrações), basta abrir o central-integracoes no GitHub dele e clicar em "Sync fork" → "Update branch"; a Vercel publica sozinha.
 
 DEU ERRO (consulte antes de tentar outra coisa)
 - /api/saude mostra "banco":"erro" ou o painel fala de DATABASE_URL → a DATABASE_URL está errada. Confira: é a "Transaction pooler" (porta 6543)? Trocou [YOUR-PASSWORD] pela senha, sem os colchetes? Corrija na Vercel em Settings → Environment Variables, depois em Deployments → nos 3 pontinhos do último → Redeploy.
-- Funcionava e parou depois de dias sem uso → o Supabase gratuito pausa o projeto após 7 dias parado. Entre no supabase.com, abra o projeto central-ml e clique em "Restore project". Usar a central toda semana evita isso.
+- Funcionava e parou depois de dias sem uso → o Supabase gratuito pausa o projeto após 7 dias parado. Entre no supabase.com, abra o projeto central-integracoes e clique em "Restore project". Usar a central toda semana evita isso.
 - Painel diz que ADMIN_PASSWORD não foi preenchida → adicione em Settings → Environment Variables e faça Redeploy.
 - Aviso vermelho de "endereço temporário" → use o endereço de "Domains" (o mais curto .vercel.app), não o do deploy.
 - Mercado Livre mostra erro de redirect_uri / "invalid redirect" → a URL de redirect no DevCenter não é idêntica à do painel. Copie de novo do painel e cole no DevCenter (sem espaço no fim, com https).

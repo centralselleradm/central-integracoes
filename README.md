@@ -1,15 +1,21 @@
-# Central de Integrações · Mercado Livre
+# Central de Integrações
 
-Painel que conecta suas contas do Mercado Livre e cria um servidor MCP **só de leitura** para você conversar com elas pelo Claude (ou ChatGPT).
+Painel que conecta suas contas de marketplace (começando pelo Mercado Livre) e cria um servidor MCP **só de leitura** para você conversar com elas pelo Claude (ou ChatGPT).
 
-[![Deploy com a Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fcentralselleradm%2Fcentral-ia-mercado-livre&project-name=central-ia-mercado-livre&repository-name=central-ia-mercado-livre&env=DATABASE_URL,ADMIN_PASSWORD&envDescription=DATABASE_URL%3A%20endere%C3%A7o%20Transaction%20pooler%20do%20Supabase%20com%20sua%20senha.%20ADMIN_PASSWORD%3A%20senha%20que%20voc%C3%AA%20cria%20para%20entrar%20no%20painel.)
+## Como instalar
 
-## O que você precisa preencher no Deploy
+1. Faça um **Fork** deste repositório para o seu GitHub.
+2. Na Vercel: **Add New… → Project → Import** o seu `central-integracoes`.
+3. Preencha as variáveis abaixo e clique em **Deploy**.
 
 | Variável | O que colocar |
 | --- | --- |
 | `DATABASE_URL` | Endereço **Transaction pooler** do Supabase (porta 6543), com a senha do banco no lugar de `[YOUR-PASSWORD]` |
 | `ADMIN_PASSWORD` | Uma senha que você inventa para entrar no painel (guarde: ela também protege os tokens) |
+
+## Atualizar
+
+Quando sair uma versão nova (novas integrações), abra o seu `central-integracoes` no GitHub e clique em **Sync fork → Update branch**. A Vercel publica sozinha.
 
 ## Depois do Deploy
 

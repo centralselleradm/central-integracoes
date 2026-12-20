@@ -20,7 +20,7 @@ export default async function Pagina({ searchParams }: Props) {
   const topo = (
     <>
       <h1>Central de Integrações</h1>
-      <p className="sub">Conecte suas contas do Mercado Livre e converse com elas pelo Claude.</p>
+      <p className="sub">Conecte suas contas de marketplace e converse com elas pelo Claude. Integração disponível: Mercado Livre.</p>
     </>
   );
 
@@ -143,7 +143,7 @@ export default async function Pagina({ searchParams }: Props) {
             <ol>
               <li>No Claude, abra Configurações → Conectores.</li>
               <li>Clique em &quot;Adicionar conector personalizado&quot;.</li>
-              <li>Nome: Mercado Livre. URL: cole o endereço acima. Clique em Adicionar.</li>
+              <li>Nome: Central de Integrações. URL: cole o endereço acima. Clique em Adicionar.</li>
               <li>Numa conversa nova, pergunte: &quot;Quais contas do Mercado Livre estão conectadas?&quot;</li>
             </ol>
             <form method="post" action="/api/chave">
