@@ -1,0 +1,369 @@
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
+import { contasAlvo, listarContas, mlGet } from "./ml";
+
+const LEITURA = { readOnlyHint: true, destructiveHint: false, openWorldHint: true } as const;
+
+function texto(dados: unknown) {
+  let s = JSON.stringify(dados);
+  if (s.length > 60_000) s = s.slice(0, 60_000) + "…(resposta cortada; peça um período ou filtro menor)";
+  return { content: [{ type: "text" as const, text: s }] };
+}
+
+function erro(e: unknown) {
+  return { isError: true, content: [{ type: "text" as const, text: e instanceof Error ? e.message : String(e) }] };
+}
+
+function hojeBR(): string {
+  return new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+}
+
+const DATA = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Use o formato AAAA-MM-DD")
+  .describe("Data no formato AAAA-MM-DD (horário de Brasília)");
+
+const CONTA = z
+  .string()
+  .optional()
+  .describe("Apelido ou ID da conta do Mercado Livre. Deixe vazio para todas as contas conectadas.");
+
+type Pedido = {
+  id: number;
+  date_created: string;
+  status: string;
+  total_amount: number;
+  pack_id: number | null;
+  order_items: { item: { id: string; title: string; seller_sku?: string }; quantity: number; unit_price: number }[];
+};
+
+async function buscarPedidos(userId: string, inicio: string, fim: string, max = 1000) {
+  const pedidos: Pedido[] = [];
+  let offset = 0;
+  let total = 0;
+  while (offset < max) {
+    const q = new URLSearchParams({
+      seller: userId,
+      "order.date_created.from": `${inicio}T00:00:00.000-03:00`,
+      "order.date_created.to": `${fim}T23:59:59.999-03:00`,
+      sort: "date_desc",
+      limit: "50",
+      offset: String(offset),
+    });
+    const r = await mlGet<{ results: Pedido[]; paging: { total: number } }>(userId, `/orders/search?${q}`);
+    total = r.paging?.total ?? 0;
+    pedidos.push(...r.results);
+    if (r.results.length < 50) break;
+    offset += 50;
+  }
+  return { pedidos, total, cortado: total > pedidos.length };
+}
+
+export function montarServidor(): McpServer {
+  const s = new McpServer(
+    { name: "central-mercado-livre", version: "1.0.0" },
+    {
+      instructions:
+        "Ferramentas SÓ DE LEITURA das contas do Mercado Livre do usuário. Responda apenas com números que as ferramentas devolverem; nunca invente valores. Datas em horário de Brasília. Valores em reais (R$). Se a pergunta citar uma conta, passe o apelido no campo conta.",
+    },
+  );
+
+  s.registerTool(
+    "listar_contas",
+    { title: "Listar contas conectadas", description: "Lista as contas do Mercado Livre conectadas na central (apelido e ID).", inputSchema: {}, annotations: LEITURA },
+    async () => {
+      try {
+        return texto({ hoje: hojeBR(), contas: await listarContas() });
+      } catch (e) {
+        return erro(e);
+      }
+    },
+  );
+
+  s.registerTool(
+    "resumo_vendas",
+    {
+      title: "Resumo de vendas",
+      description:
+        "Faturamento, número de vendas, unidades, ticket médio, cancelamentos e os produtos que mais faturaram num período, por conta. Use para perguntas como 'quanto vendi hoje/ontem/este mês'.",
+      inputSchema: { data_inicio: DATA, data_fim: DATA, conta: CONTA },
+      annotations: LEITURA,
+    },
+    async ({ data_inicio, data_fim, conta }) => {
+      try {
+        const contas = await contasAlvo(conta);
+        const resultado = [];
+        for (const c of contas) {
+          const { pedidos, total, cortado } = await buscarPedidos(c.user_id, data_inicio, data_fim);
+          const pagos = pedidos.filter((p) => p.status === "paid");
+          const cancelados = pedidos.filter((p) => p.status === "cancelled");
+          const faturamento = pagos.reduce((a, p) => a + (p.total_amount || 0), 0);
+          const unidades = pagos.reduce((a, p) => a + p.order_items.reduce((b, i) => b + i.quantity, 0), 0);
+          const porProduto = new Map<string, { item_id: string; titulo: string; unidades: number; faturamento: number }>();
+          for (const p of pagos)
+            for (const i of p.order_items) {
+              const k = i.item.id;
+              const atual = porProduto.get(k) || { item_id: k, titulo: i.item.title, unidades: 0, faturamento: 0 };
+              atual.unidades += i.quantity;
+              atual.faturamento += i.quantity * i.unit_price;
+              porProduto.set(k, atual);
+            }
+          const top = [...porProduto.values()]
+            .sort((a, b) => b.faturamento - a.faturamento)
+            .slice(0, 10)
+            .map((x) => ({ ...x, faturamento: Math.round(x.faturamento * 100) / 100 }));
+          resultado.push({
+            conta: c.nickname,
+            periodo: `${data_inicio} a ${data_fim}`,
+            vendas_pagas: pagos.length,
+            faturamento_bruto_reais: Math.round(faturamento * 100) / 100,
+            unidades_vendidas: unidades,
+            ticket_medio_reais: pagos.length ? Math.round((faturamento / pagos.length) * 100) / 100 : 0,
+            vendas_canceladas: cancelados.length,
+            outros_status: pedidos.length - pagos.length - cancelados.length,
+            top_produtos: top,
+            aviso: cortado ? `Período com ${total} pedidos; foram lidos os ${pedidos.length} mais recentes. Use um período menor para o total exato.` : undefined,
+          });
+        }
+        return texto({ observacao: "Faturamento bruto = soma do valor dos pedidos pagos, sem descontar tarifas e frete.", resultado });
+      } catch (e) {
+        return erro(e);
+      }
+    },
+  );
+
+  s.registerTool(
+    "listar_pedidos",
+    {
+      title: "Listar pedidos",
+      description: "Lista os pedidos de um período (mais recentes primeiro): número, data, status, itens e valor.",
+      inputSchema: {
+        data_inicio: DATA,
+        data_fim: DATA,
+        conta: CONTA,
+        limite: z.number().int().min(1).max(50).default(20).describe("Quantos pedidos por conta (máx. 50)"),
+      },
+      annotations: LEITURA,
+    },
+    async ({ data_inicio, data_fim, conta, limite }) => {
+      try {
+        const contas = await contasAlvo(conta);
+        const resultado = [];
+        for (const c of contas) {
+          const { pedidos, total } = await buscarPedidos(c.user_id, data_inicio, data_fim, limite);
+          resultado.push({
+            conta: c.nickname,
+            total_no_periodo: total,
+            pedidos: pedidos.slice(0, limite).map((p) => ({
+              pedido: p.id,
+              pacote: p.pack_id,
+              data: p.date_created,
+              status: p.status,
+              valor_reais: p.total_amount,
+              itens: p.order_items.map((i) => ({ item_id: i.item.id, titulo: i.item.title, sku: i.item.seller_sku, qtd: i.quantity, preco_unit: i.unit_price })),
+            })),
+          });
+        }
+        return texto(resultado);
+      } catch (e) {
+        return erro(e);
+      }
+    },
+  );
+
+  s.registerTool(
+    "listar_anuncios",
+    {
+      title: "Listar anúncios",
+      description: "Lista anúncios com preço, estoque disponível, quantidade vendida e status.",
+      inputSchema: {
+        conta: CONTA,
+        status: z.enum(["active", "paused", "closed"]).default("active").describe("active = ativos, paused = pausados, closed = finalizados"),
+        limite: z.number().int().min(1).max(200).default(50).describe("Quantos anúncios por conta (máx. 200)"),
+      },
+      annotations: LEITURA,
+    },
+    async ({ conta, status, limite }) => {
+      try {
+        const contas = await contasAlvo(conta);
+        const resultado = [];
+        for (const c of contas) {
+          const ids: string[] = [];
+          let total = 0;
+          for (let offset = 0; ids.length < limite; offset += 50) {
+            const r = await mlGet<{ results: string[]; paging: { total: number } }>(
+              c.user_id,
+              `/users/${c.user_id}/items/search?status=${status}&limit=50&offset=${offset}`,
+            );
+            total = r.paging?.total ?? 0;
+            ids.push(...r.results);
+            if (r.results.length < 50) break;
+          }
+          const alvo = ids.slice(0, limite);
+          const anuncios = [];
+          for (let i = 0; i < alvo.length; i += 20) {
+            const lote = alvo.slice(i, i + 20).join(",");
+            const r = await mlGet<{ code: number; body: any }[]>(
+              c.user_id,
+              `/items?ids=${lote}&attributes=id,title,price,available_quantity,sold_quantity,status,permalink,listing_type_id`,
+            );
+            for (const x of r)
+              if (x.code === 200)
+                anuncios.push({
+                  item_id: x.body.id,
+                  titulo: x.body.title,
+                  preco_reais: x.body.price,
+                  estoque: x.body.available_quantity,
+                  vendidos_total: x.body.sold_quantity,
+                  status: x.body.status,
+                  tipo: x.body.listing_type_id,
+                  link: x.body.permalink,
+                });
+          }
+          resultado.push({ conta: c.nickname, total_com_esse_status: total, anuncios });
+        }
+        return texto(resultado);
+      } catch (e) {
+        return erro(e);
+      }
+    },
+  );
+
+  s.registerTool(
+    "detalhe_anuncio",
+    {
+      title: "Detalhe de um anúncio",
+      description: "Dados completos de um anúncio (código MLB…) e as visitas dos últimos 30 dias.",
+      inputSchema: { item_id: z.string().regex(/^MLB\d+$/i, "Use o código do anúncio, ex.: MLB1234567890") },
+      annotations: LEITURA,
+    },
+    async ({ item_id }) => {
+      try {
+        const id = item_id.toUpperCase();
+        const contas = await contasAlvo();
+        const item = await mlGet<any>(contas[0].user_id, `/items/${id}`);
+        const dono = contas.find((c) => c.user_id === String(item.seller_id)) || contas[0];
+        let visitas: unknown = "indisponível";
+        try {
+          const v = await mlGet<any>(dono.user_id, `/items/${id}/visits/time_window?last=30&unit=day`);
+          visitas = v.total_visits;
+        } catch {}
+        return texto({
+          conta: contas.some((c) => c.user_id === String(item.seller_id)) ? dono.nickname : "anúncio de outro vendedor",
+          item_id: item.id,
+          titulo: item.title,
+          preco_reais: item.price,
+          preco_original: item.original_price,
+          estoque: item.available_quantity,
+          vendidos_total: item.sold_quantity,
+          status: item.status,
+          tipo: item.listing_type_id,
+          condicao: item.condition,
+          frete_gratis: item.shipping?.free_shipping,
+          logistica: item.shipping?.logistic_type,
+          saude: item.health,
+          variacoes: (item.variations || []).map((v: any) => ({
+            id: v.id,
+            atributos: (v.attribute_combinations || []).map((a: any) => `${a.name}: ${a.value_name}`).join(", "),
+            estoque: v.available_quantity,
+            vendidos: v.sold_quantity,
+            preco: v.price,
+          })),
+          visitas_30_dias: visitas,
+          link: item.permalink,
+          criado_em: item.date_created,
+        });
+      } catch (e) {
+        return erro(e);
+      }
+    },
+  );
+
+  s.registerTool(
+    "perguntas_sem_resposta",
+    {
+      title: "Perguntas sem resposta",
+      description: "Perguntas de compradores que ainda não foram respondidas, com o anúncio de cada uma.",
+      inputSchema: { conta: CONTA },
+      annotations: LEITURA,
+    },
+    async ({ conta }) => {
+      try {
+        const contas = await contasAlvo(conta);
+        const resultado = [];
+        for (const c of contas) {
+          const r = await mlGet<any>(
+            c.user_id,
+            `/questions/search?seller_id=${c.user_id}&status=UNANSWERED&api_version=4&limit=50&sort_fields=date_created&sort_types=DESC`,
+          );
+          resultado.push({
+            conta: c.nickname,
+            total: r.total ?? r.questions?.length ?? 0,
+            perguntas: (r.questions || []).map((q: any) => ({ id: q.id, item_id: q.item_id, data: q.date_created, pergunta: q.text })),
+          });
+        }
+        return texto(resultado);
+      } catch (e) {
+        return erro(e);
+      }
+    },
+  );
+
+  s.registerTool(
+    "reputacao",
+    {
+      title: "Reputação",
+      description: "Termômetro de reputação, nível MercadoLíder e taxas de reclamações, atrasos e cancelamentos de cada conta.",
+      inputSchema: { conta: CONTA },
+      annotations: LEITURA,
+    },
+    async ({ conta }) => {
+      try {
+        const contas = await contasAlvo(conta);
+        const resultado = [];
+        for (const c of contas) {
+          const u = await mlGet<any>(c.user_id, `/users/${c.user_id}`);
+          const r = u.seller_reputation || {};
+          resultado.push({
+            conta: c.nickname,
+            termometro: r.level_id,
+            mercado_lider: r.power_seller_status,
+            vendas_concluidas: r.transactions?.completed,
+            vendas_canceladas: r.transactions?.canceled,
+            reclamacoes: r.metrics?.claims,
+            atrasos_envio: r.metrics?.delayed_handling_time,
+            cancelamentos: r.metrics?.cancellations,
+          });
+        }
+        return texto(resultado);
+      } catch (e) {
+        return erro(e);
+      }
+    },
+  );
+
+  s.registerTool(
+    "consulta_livre_ml",
+    {
+      title: "Consulta livre à API do Mercado Livre",
+      description:
+        "Faz uma consulta de LEITURA (GET) a qualquer endereço da API do Mercado Livre, com o acesso da conta escolhida. Use só quando nenhuma outra ferramenta servir. Ex.: /users/{id}/items/search?sku=ABC, /orders/{id}, /shipments/{id}.",
+      inputSchema: {
+        caminho: z.string().regex(/^\/[^\s]*$/, "Comece com / , ex.: /orders/123").describe("Caminho da API, começando com /"),
+        conta: CONTA,
+      },
+      annotations: LEITURA,
+    },
+    async ({ caminho, conta }) => {
+      try {
+        if (/oauth|token/i.test(caminho)) throw new Error("Esse caminho não é permitido.");
+        const [c] = await contasAlvo(conta);
+        return texto({ conta: c.nickname, resposta: await mlGet(c.user_id, caminho) });
+      } catch (e) {
+        return erro(e);
+      }
+    },
+  );
+
+  return s;
+}
