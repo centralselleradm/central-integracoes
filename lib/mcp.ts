@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { contasAlvo, listarContas, mlGet } from "./ml";
+import { chamar as upseller } from "./upseller";
 
 const LEITURA = { readOnlyHint: true, destructiveHint: false, openWorldHint: true } as const;
 
@@ -112,7 +113,7 @@ export function montarServidor(): McpServer {
     { name: "central-integracoes", version: "1.0.0" },
     {
       instructions:
-        "Central de Integrações do usuário. Integração ativa: Mercado Livre. Ferramentas SÓ DE LEITURA. Responda apenas com números que as ferramentas devolverem; nunca invente valores. Datas em horário de Brasília. Valores em reais (R$). Se a pergunta citar uma conta, passe o apelido no campo conta.",
+        "Central de Integrações do usuário. Integrações: Mercado Livre (ferramentas sem prefixo) e UpSeller (ferramentas upseller_*, se o UpSeller estiver conectado no painel). Ferramentas SÓ DE LEITURA. Responda apenas com números que as ferramentas devolverem; nunca invente valores. Datas em horário de Brasília. Valores em reais (R$). Se a pergunta citar uma conta, passe o apelido no campo conta.",
     },
   );
 
@@ -545,6 +546,155 @@ export function montarServidor(): McpServer {
       } catch (e) {
         return erro(e);
       }
+    },
+  );
+
+  // ---------- UpSeller (só leitura, pelo MCP oficial do UpSeller) ----------
+  const ATE7 = (inicio: string, fim: string) => {
+    const d = (Date.parse(fim) - Date.parse(inicio)) / 86400000;
+    if (!(d >= 0)) throw new Error("A data final tem de ser igual ou depois da inicial.");
+    if (d > 6) throw new Error("O UpSeller aceita no máximo 7 dias por consulta. Divida o período em blocos de 7 dias e some.");
+  };
+  const ARMAZENS = async () => {
+    const j = await upseller("get_warehouse_list_by_puid", { warehouseType: "ALL" });
+    return (j.data ?? []).map((w: any) => ({ id: String(w.warehouseId), nome: w.warehouseName, padrao: !!w.isDefault }));
+  };
+
+  s.registerTool(
+    "upseller_armazens",
+    { title: "UpSeller: armazéns", description: "Lista os armazéns da conta do UpSeller (id e nome).", inputSchema: {}, annotations: LEITURA },
+    async () => {
+      try { return texto({ armazens: await ARMAZENS() }); } catch (e) { return erro(e); }
+    },
+  );
+
+  s.registerTool(
+    "upseller_lojas",
+    { title: "UpSeller: lojas", description: "Lista as lojas (marketplaces) ligadas ao UpSeller: id, nome e plataforma.", inputSchema: {}, annotations: LEITURA },
+    async () => {
+      try {
+        const lojas: unknown[] = [];
+        for (let pg = 1; pg <= 10; pg++) {
+          const j = await upseller("page_shop_list_by_puid", { request: { pageNum: pg, pageSize: 50 } });
+          const l = j.data?.list ?? j.data?.records ?? j.data ?? [];
+          lojas.push(...(Array.isArray(l) ? l : []));
+          if (!Array.isArray(l) || l.length < 50) break;
+        }
+        return texto({ lojas });
+      } catch (e) { return erro(e); }
+    },
+  );
+
+  s.registerTool(
+    "upseller_estoque",
+    {
+      title: "UpSeller: estoque por SKU",
+      description:
+        "Estoque de cada SKU nos armazéns do UpSeller (disponível, em mãos, reservado, a caminho). Use 'ate' para ver só os SKUs com estoque disponível até esse número (0 = zerados). Use 'skus' para SKUs específicos.",
+      inputSchema: {
+        skus: z.array(z.string()).max(100).optional().describe("SKUs específicos (opcional)"),
+        ate: z.number().int().min(0).optional().describe("Mostrar só SKUs com disponível até este número (ex.: 0 = zerados, 5 = baixo)"),
+        incluir_kits: z.boolean().optional().describe("Incluir kits/combos (padrão: não)"),
+      },
+      annotations: LEITURA,
+    },
+    async ({ skus, ate, incluir_kits }) => {
+      try {
+        const armazens = await ARMAZENS();
+        const nomes = new Map(armazens.map((a: any) => [a.id, a.nome]));
+        const linhas: any[] = [];
+        let pageNo: string | undefined;
+        let paginas = 0;
+        for (; paginas < 30; paginas++) {
+          const req: Record<string, unknown> = { warehouseIdList: armazens.map((a: any) => a.id), pageSize: 100 };
+          if (skus?.length) req.skuList = skus;
+          if (pageNo) req.pageNo = pageNo;
+          const j = await upseller("page_warehouse_sku_inventory_list", { request: req });
+          for (const l of j.data?.skuList ?? []) {
+            if (!incluir_kits && l.skuType === "KIT") continue;
+            const disp = l.up_info?.available ?? null;
+            if (ate !== undefined && (disp === null || disp > ate)) continue;
+            linhas.push({ armazem: nomes.get(String(l.warehouseId)) ?? l.warehouseName, sku: l.sku, titulo: l.skuTitle, disponivel: disp, em_maos: l.up_info?.onHand ?? null, reservado: l.up_info?.allocated ?? null, a_caminho: l.up_info?.inTransit ?? null, minimo: l.minStock ?? null });
+          }
+          if (!j.data?.hasMore) { pageNo = undefined; break; }
+          pageNo = j.data.nextPageNo;
+        }
+        return texto({ linhas: linhas.length, cortado: !!pageNo, nota: pageNo ? "Muitos SKUs: mostrei os primeiros. Filtre por 'skus' ou 'ate'." : undefined, estoque: linhas.slice(0, 600) });
+      } catch (e) { return erro(e); }
+    },
+  );
+
+  s.registerTool(
+    "upseller_vendas_produtos",
+    {
+      title: "UpSeller: vendas por produto",
+      description: "Unidades vendidas, pedidos válidos e faturamento por produto, somando as lojas do UpSeller. No máximo 7 dias por consulta.",
+      inputSchema: {
+        inicio: DATA,
+        fim: DATA,
+        busca: z.string().optional().describe("Filtrar por SKU do produto (opcional)"),
+        pagina: z.number().int().min(1).optional(),
+      },
+      annotations: LEITURA,
+    },
+    async ({ inicio, fim, busca, pagina }) => {
+      try {
+        ATE7(inicio, fim);
+        const req: Record<string, unknown> = { beginDate: inicio, endDate: fim, pageNum: pagina ?? 1, pageSize: 50, sortName: "unitsSold", sortValue: "desc" };
+        if (busca) { req.searchType = 2; req.searchValue = busca; }
+        return texto(await upseller("page_product_sales_by_product", { request: req }));
+      } catch (e) { return erro(e); }
+    },
+  );
+
+  s.registerTool(
+    "upseller_vendas_por_dia",
+    { title: "UpSeller: vendas por dia", description: "Pedidos, faturamento, cancelamentos e clientes de cada dia, somando as lojas do UpSeller. No máximo 7 dias por consulta.", inputSchema: { inicio: DATA, fim: DATA }, annotations: LEITURA },
+    async ({ inicio, fim }) => {
+      try { ATE7(inicio, fim); return texto(await upseller("page_sales_performance_by_date", { request: { beginDate: inicio, endDate: fim } })); } catch (e) { return erro(e); }
+    },
+  );
+
+  s.registerTool(
+    "upseller_vendas_por_loja",
+    { title: "UpSeller: vendas por loja", description: "Pedidos, faturamento e cancelamentos de cada loja ligada ao UpSeller. No máximo 7 dias por consulta.", inputSchema: { inicio: DATA, fim: DATA }, annotations: LEITURA },
+    async ({ inicio, fim }) => {
+      try { ATE7(inicio, fim); return texto(await upseller("page_sales_performance_by_shop", { request: { beginDate: inicio, endDate: fim, pageSize: 50 } })); } catch (e) { return erro(e); }
+    },
+  );
+
+  s.registerTool(
+    "upseller_sem_venda",
+    {
+      title: "UpSeller: produtos parados",
+      description: "SKUs anunciados há pelo menos N dias que venderam pouco ou nada nesse período (estoque parado).",
+      inputSchema: {
+        dias: z.enum(["15", "30", "60", "90", "180", "360"]).optional().describe("Janela em dias (padrão 30)"),
+        max_vendas: z.number().int().min(0).optional().describe("Mostrar só quem vendeu até este número na janela (ex.: 0)"),
+        pagina: z.number().int().min(1).optional(),
+      },
+      annotations: LEITURA,
+    },
+    async ({ dias, max_vendas, pagina }) => {
+      try {
+        const tipo = { "15": 1, "30": 2, "60": 3, "90": 4, "180": 5, "360": 6 }[dias ?? "30"];
+        const req: Record<string, unknown> = { timeType: tipo, pageNum: pagina ?? 1, pageSize: 50 };
+        if (max_vendas !== undefined) req.saleCount = max_vendas;
+        return texto(await upseller("page_warehouse_unsold_sales", { request: req }));
+      } catch (e) { return erro(e); }
+    },
+  );
+
+  s.registerTool(
+    "upseller_produto",
+    {
+      title: "UpSeller: detalhes do produto",
+      description: "Cadastro de produtos/SKUs no UpSeller: título, variações, kits e componentes.",
+      inputSchema: { skus: z.array(z.string()).min(1).max(100).describe("SKUs para consultar") },
+      annotations: LEITURA,
+    },
+    async ({ skus }) => {
+      try { return texto(await upseller("get_product_details", { request: { product_type: "ALL", skuList: skus, page_size: 50 } })); } catch (e) { return erro(e); }
     },
   );
 

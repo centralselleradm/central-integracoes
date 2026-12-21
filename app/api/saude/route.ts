@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 /** Diagnóstico sem segredos: banco ok? app salvo? quantas contas? */
 export async function GET() {
-  const r: Record<string, unknown> = { versao: "1.1.0", banco_conectado: !!urlBanco() };
+  const r: Record<string, unknown> = { versao: "1.2.0", banco_conectado: !!urlBanco() };
   try {
     const p = await db();
     r.banco = "ok";

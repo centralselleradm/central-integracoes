@@ -55,6 +55,7 @@ create table if not exists central_config (
 );
 insert into central_config (id) values (1) on conflict (id) do nothing;
 alter table central_config add column if not exists senha_hash text;
+alter table central_config add column if not exists upseller_token_enc text;
 create table if not exists central_ml_contas (
   user_id bigint primary key,
   nickname text not null,
@@ -96,10 +97,10 @@ export async function transacao<T>(fn: (c: PoolClient) => Promise<T>): Promise<T
   }
 }
 
-export type Config = { ml_app_id: string | null; ml_secret_enc: string | null; mcp_key: string | null; senha_hash: string | null };
+export type Config = { ml_app_id: string | null; ml_secret_enc: string | null; mcp_key: string | null; senha_hash: string | null; upseller_token_enc: string | null };
 
 export async function lerConfig(): Promise<Config> {
   const p = await db();
-  const r = await p.query("select ml_app_id, ml_secret_enc, mcp_key, senha_hash from central_config where id = 1");
+  const r = await p.query("select ml_app_id, ml_secret_enc, mcp_key, senha_hash, upseller_token_enc from central_config where id = 1");
   return r.rows[0];
 }

@@ -96,6 +96,7 @@ export default async function Pagina({ searchParams }: Props) {
 
   const appSalvo = !!cfg.ml_app_id;
   const temContas = contas.length > 0;
+  const upsellerOn = !!cfg.upseller_token_enc;
   const urlMcp = cfg.mcp_key ? `${base}/api/mcp/${cfg.mcp_key}` : "";
   const deployTemporario = /-[a-z0-9]{9}-[^.]+\.vercel\.app$/.test(new URL(base).host);
 
@@ -154,21 +155,46 @@ export default async function Pagina({ searchParams }: Props) {
         )}
       </section>
 
+      <section className={`card ${upsellerOn ? "feito" : ""}`}>
+        <h2>
+          <span className="num">3</span> UpSeller <span className="dica">(opcional, para quem usa esse ERP)</span>
+        </h2>
+        {upsellerOn ? (
+          <div className="conta">
+            <span>
+              <strong>UpSeller conectado</strong> <span className="dica">só leitura: estoque, vendas e produtos</span>
+            </span>
+            <form method="post" action="/api/upseller">
+              <input type="hidden" name="acao" value="remover" />
+              <button className="leve" type="submit">
+                Desconectar
+              </button>
+            </form>
+          </div>
+        ) : (
+          <form method="post" action="/api/upseller">
+            <p className="dica">No UpSeller, gere o token de acesso da API (MCP) e cole aqui. A central só lê: nunca cria nem altera nada no UpSeller.</p>
+            <label htmlFor="token">Token do UpSeller</label>
+            <input id="token" name="token" type="password" required />
+            <button type="submit">Conectar UpSeller</button>
+          </form>
+        )}
+      </section>
+
       <section className="card">
         <h2>
-          <span className="num">3</span> Conectar no Claude
+          <span className="num">4</span> Conectar no Claude e no ChatGPT
         </h2>
-        {!temContas ? (
-          <p className="dica">Conecte pelo menos uma conta no passo 2 para liberar o endereço do MCP.</p>
+        {!temContas && !upsellerOn ? (
+          <p className="dica">Conecte uma conta do Mercado Livre (passo 2) ou o UpSeller (passo 3) para liberar o endereço do MCP.</p>
         ) : (
           <>
             <p className="dica">Este é o endereço secreto do seu MCP. Não compartilhe: quem tiver ele consegue ler os dados das suas contas.</p>
             <Copiar valor={urlMcp} />
             <ol>
-              <li>No Claude, abra Configurações → Conectores.</li>
-              <li>Clique em &quot;Adicionar conector personalizado&quot;.</li>
-              <li>Nome: Central de Integrações. URL: cole o endereço acima. Clique em Adicionar.</li>
-              <li>Numa conversa nova, pergunte: &quot;Quais contas do Mercado Livre estão conectadas?&quot;</li>
+              <li>Claude: abra Plugins → Adicionar → conector personalizado. Nome: Central de Integrações. URL: cole o endereço acima.</li>
+              <li>ChatGPT (se usar): abra chatgpt.com/plugins → + → Add custom MCP server, com o mesmo nome e endereço.</li>
+              <li>Numa conversa nova, pergunte: &quot;Quais contas estão conectadas na minha central?&quot;</li>
             </ol>
             <form method="post" action="/api/chave">
               <button className="leve" type="submit">
@@ -180,7 +206,7 @@ export default async function Pagina({ searchParams }: Props) {
       </section>
 
       <div className="rodape">
-        <span>Central v1.0 · só leitura</span>
+        <span>Central v1.2 · só leitura</span>
         <form method="post" action="/api/logout">
           <button type="submit">Sair</button>
         </form>
