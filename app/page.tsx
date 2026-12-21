@@ -20,7 +20,7 @@ export default async function Pagina({ searchParams }: Props) {
   const topo = (
     <>
       <h1>Central de Integrações</h1>
-      <p className="sub">Conecte suas contas de marketplace e converse com elas pelo Claude. Integração disponível: Mercado Livre.</p>
+      <p className="sub">Conecte suas contas de marketplace e converse com elas pelo Claude. Integrações disponíveis: Mercado Livre e UpSeller.</p>
     </>
   );
 
