@@ -27,7 +27,7 @@ function limparSsl(url: string): string {
 
 function pool(): Pool {
   const bruto = urlBanco();
-  if (!bruto) throw new ErroConfig("O banco de dados ainda não está conectado. Na Vercel, abra o projeto → aba Storage → conecte um banco Supabase e faça um Redeploy.");
+  if (!bruto) throw new ErroConfig("O banco de dados ainda não está conectado. No Supabase, ligue o projeto à Vercel (Settings → Integrations → Vercel) e faça um Redeploy na Vercel (Aula 5).");
   if (bruto.includes("[YOUR-PASSWORD]")) {
     throw new ErroConfig("O endereço do banco ainda tem o texto [YOUR-PASSWORD]. Troque pela senha do banco.");
   }

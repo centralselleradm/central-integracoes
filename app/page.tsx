@@ -36,7 +36,7 @@ export default async function Pagina({ searchParams }: Props) {
         {topo}
         <div className="msg erro">{texto}</div>
         <p className="dica">
-          Na Vercel, abra o projeto → aba Storage → confira se há um banco Supabase conectado a este projeto. Depois de conectar, vá em
+          No Supabase, abra o projeto → Settings → Integrations → Vercel e ligue ao projeto central-integracoes. Depois, na Vercel:
           Deployments → três pontinhos do último → Redeploy.
         </p>
       </main>
@@ -87,8 +87,8 @@ export default async function Pagina({ searchParams }: Props) {
         {topo}
         <div className="msg erro">{texto}</div>
         <p className="dica">
-          Na Vercel, abra o projeto → aba Storage → confira se há um banco Supabase conectado. Depois, Deployments → três pontinhos do último →
-          Redeploy.
+          No Supabase, confira em Settings → Integrations → Vercel se o projeto está ligado. Depois, na Vercel: Deployments → três pontinhos do
+          último → Redeploy.
         </p>
       </main>
     );

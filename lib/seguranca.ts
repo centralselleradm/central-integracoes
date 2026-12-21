@@ -14,7 +14,7 @@ function segredoServidor(): string {
     process.env.SUPABASE_SERVICE_ROLE_KEY ||
     process.env.POSTGRES_PASSWORD ||
     process.env.ADMIN_PASSWORD;
-  if (!s) throw new ErroConfig("O banco de dados ainda não está conectado. Na Vercel, abra o projeto → aba Storage → conecte um banco Supabase e faça um Redeploy.");
+  if (!s) throw new ErroConfig("O banco de dados ainda não está conectado. No Supabase, ligue o projeto à Vercel (Settings → Integrations → Vercel) e faça um Redeploy na Vercel (Aula 5).");
   return s;
 }
 
