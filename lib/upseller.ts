@@ -99,11 +99,13 @@ export async function chamarComToken(token: string, nome: string, args: Record<s
   throw new Error("O UpSeller não aceitou a sessão.");
 }
 
+export class NaoConectado extends Error {}
+
 export async function tokenUpseller(): Promise<string> {
   const p = await db();
   const r = await p.query("select upseller_token_enc from central_config where id = 1");
   const enc = r.rows[0]?.upseller_token_enc;
-  if (!enc) throw new Error("O UpSeller ainda não está conectado. No painel, cole o token do UpSeller no passo do UpSeller.");
+  if (!enc) throw new NaoConectado("O UpSeller ainda não está conectado. No painel, cole o token do UpSeller no passo do UpSeller.");
   return decifrar(enc);
 }
 

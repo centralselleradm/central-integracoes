@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { contasAlvo, listarContas, mlGet } from "./ml";
-import { chamar as upseller } from "./upseller";
+import { chamar as upseller, NaoConectado } from "./upseller";
 
 const LEITURA = { readOnlyHint: true, destructiveHint: false, openWorldHint: true } as const;
 
@@ -12,6 +12,8 @@ function texto(dados: unknown) {
 }
 
 function erro(e: unknown) {
+  // Integração ainda não ligada não é falha: responde normal, sem o aviso vermelho de "falhou".
+  if (e instanceof NaoConectado) return { content: [{ type: "text" as const, text: JSON.stringify({ conectado: false, aviso: e.message }) }] };
   return { isError: true, content: [{ type: "text" as const, text: e instanceof Error ? e.message : String(e) }] };
 }
 

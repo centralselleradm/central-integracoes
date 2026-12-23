@@ -206,7 +206,7 @@ export default async function Pagina({ searchParams }: Props) {
       </section>
 
       <div className="rodape">
-        <span>Central v1.2 · só leitura</span>
+        <span>Central v1.2.1 · só leitura</span>
         <form method="post" action="/api/logout">
           <button type="submit">Sair</button>
         </form>
